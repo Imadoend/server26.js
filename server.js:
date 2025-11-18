@@ -1,0 +1,51 @@
+const express = require('express');
+const multer = require('multer')({ dest: 'uploads/' });
+const csvParser = require('csv-parser');
+const fs = require('fs');
+const app = express();
+
+app.get('/', (req, res) => {
+  res.send(`
+    <h2>Загрузи CSV</h2>
+    <form method="POST" enctype="multipart/form-data" action="/upload">
+      <input type="file" name="file" accept=".csv" required>
+      <button>Анализировать</button>
+    </form>
+  `);
+});
+
+app.post('/upload', multer.single('file'), (req, res) => {
+  const data = [];
+  fs.createReadStream(req.file.path)
+    .pipe(csvParser())
+    .on('data', (row) => data.push(row))
+    .on('end', () => {
+      fs.unlinkSync(req.file.path);
+
+      if (data.length === 0) {
+        return res.send('<h3>Файл пуст</h3><a href="/">← Назад</a>');
+      }
+
+      const analysis = {};
+      for (const key in data[0]) {
+        const values = data.map(row => parseFloat(row[key])).filter(x => !isNaN(x));
+        if (values.length > 0) {
+          analysis[key] = {
+            avg: (values.reduce((a, b) => a + b, 0) / values.length).toFixed(2),
+            min: Math.min(...values),
+            max: Math.max(...values)
+          };
+        }
+      }
+
+      res.send(`
+        <h2>анализ данных</h2><ul>
+          ${Object.entries(analysis).map(([col, stats]) => 
+            `<li><b>${col}:</b> Ср=${stats.avg}, Мин=${stats.min}, Макс=${stats.max}</li>`
+          ).join('')}
+        </ul><hr><a href="/">← Назад</a>
+      `);
+    });
+});
+
+app.listen(3000, () => console.log('Сервер запущен: http://localhost:3000'));
